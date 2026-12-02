@@ -57,6 +57,7 @@ void Theme::loadTheme() {
 }
 
 void Theme::updateRounding() {
+#ifdef Q_OS_LINUX
     QProcess hypr;
     hypr.start("hyprctl", {"-j", "getoption", "decoration:rounding"});
     if (hypr.waitForFinished(300)) {
@@ -66,4 +67,5 @@ void Theme::updateRounding() {
             emit changed();
         }
     }
+#endif
 }

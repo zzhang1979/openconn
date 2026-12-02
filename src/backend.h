@@ -25,6 +25,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool waitingForCertPrompt READ waitingForCertPrompt NOTIFY waitingForCertPromptChanged)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
     Q_PROPERTY(bool isOpenconnectInstalled READ isOpenconnectInstalled CONSTANT)
+    Q_PROPERTY(bool isMacOS READ isMacOS CONSTANT)
 
     // Dedicated direct reactive properties for the active profile fields
     Q_PROPERTY(QString profileName READ profileName WRITE setProfileName NOTIFY profileNameChanged)
@@ -62,6 +63,7 @@ public:
     bool waitingForCertPrompt() const { return m_waitingForCertPrompt; }
     QString appVersion() const { return "1.0.0"; }
     bool isOpenconnectInstalled() const;
+    bool isMacOS() const;
 
     // Active profile field getters
     QString profileName() const;
@@ -144,6 +146,10 @@ private:
     void startPhase1Auth();
     void startPhase2Tunnel(const QString &cookie, const QString &connectUrl, const QString &fingerprint, const QString &resolve);
     void refreshInterfaceName();
+    QString findOpenconnectBinary() const;
+    QString pidFilePath() const;
+    QString ensureMacAskpassScript() const;
+    QString currentUserName() const;
 
     QJsonObject currentProfileObject() const;
     void updateCurrentProfileField(const QString &key, const QJsonValue &value);

@@ -5,7 +5,43 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 mkdir -p "$ROOT/build"
 cd "$ROOT/build"
 
-qmake6 "$ROOT/openconn.pro"
-make -j"$(nproc)"
+find_qmake6() {
+    if command -v qmake6 >/dev/null 2>&1; then
+        command -v qmake6
+        return 0
+    fi
+    for candidate in \
+        "/opt/homebrew/opt/qt/bin/qmake" \
+        "/opt/homebrew/opt/qt@6/bin/qmake" \
+        "/usr/local/opt/qt/bin/qmake" \
+        "/usr/local/opt/qt@6/bin/qmake"; do
+        if [ -x "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    if command -v qmake >/dev/null 2>&1; then
+        if qmake -query QT_VERSION 2>/dev/null | grep -q '^6\.'; then
+            command -v qmake
+            return 0
+        fi
+    fi
+    return 1
+}
 
-echo "Built $ROOT/build/openconn successfully!"
+QMAKE6="$(find_qmake6 || true)"
+if [ -z "$QMAKE6" ]; then
+    echo "Error: Qt 6 qmake not found. On macOS, install Qt 6 with: brew install qt" >&2
+    exit 1
+fi
+
+JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+
+"$QMAKE6" "$ROOT/openconn.pro"
+make -j"$JOBS"
+
+if [ "$(uname -s)" = "Darwin" ]; then
+    echo "Built $ROOT/build/openconn.app successfully!"
+else
+    echo "Built $ROOT/build/openconn successfully!"
+fi

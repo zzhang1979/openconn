@@ -137,7 +137,9 @@ ApplicationWindow {
                 spacing: 8
 
                 Label {
-                    text: "⚠️ Warning: OpenConnect binary not found on your PATH. Please install 'openconnect' to establish VPN tunnels."
+                    text: backend.isMacOS
+                          ? "⚠️ Warning: OpenConnect binary not found. Install it via Homebrew (brew install openconnect) to establish VPN tunnels."
+                          : "⚠️ Warning: OpenConnect binary not found on your PATH. Please install 'openconnect' to establish VPN tunnels."
                     font.pixelSize: 12
                     font.bold: true
                     color: "#FECACA"
@@ -684,14 +686,18 @@ ApplicationWindow {
             width: 500
 
             Label {
-                text: "By default, OpenConnect needs root privileges to create tun interfaces. Polkit will prompt you for your user password when connecting."
+                text: backend.isMacOS
+                      ? "By default, OpenConnect needs administrator privileges to create utun interfaces. macOS will prompt you for your administrator password when connecting."
+                      : "By default, OpenConnect needs root privileges to create tun interfaces. Polkit will prompt you for your user password when connecting."
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 color: "#E2E8F0"
             }
 
             Label {
-                text: "If you want 1-click connection without entering your password, add this rule to /etc/polkit-1/rules.d/50-openconnect.rules:"
+                text: backend.isMacOS
+                      ? "If you want 1-click connection without entering your password, add this rule to /etc/sudoers.d/openconnect:"
+                      : "If you want 1-click connection without entering your password, add this rule to /etc/polkit-1/rules.d/50-openconnect.rules:"
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
                 color: "#94A3B8"

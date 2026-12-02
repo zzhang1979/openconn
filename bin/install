@@ -4,6 +4,14 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 "$ROOT/bin/build"
 
+if [ "$(uname -s)" = "Darwin" ]; then
+    mkdir -p "$HOME/Applications"
+    rm -rf "$HOME/Applications/OpenConn.app"
+    cp -R "$ROOT/build/openconn.app" "$HOME/Applications/OpenConn.app"
+    echo "Installed OpenConn to $HOME/Applications/OpenConn.app!"
+    exit 0
+fi
+
 # User-space desktop installation (works immediately without root sudo prompts)
 mkdir -p "$HOME/.local/bin"
 mkdir -p "$HOME/.local/share/applications"

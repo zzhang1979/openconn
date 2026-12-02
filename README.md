@@ -63,13 +63,49 @@ rm -f ~/.local/bin/openconn \
       ~/.local/share/icons/hicolor/scalable/apps/openconn.svg
 ```
 
+## macOS Support
+
+OpenConn also runs natively on macOS as a standalone desktop application (`OpenConn.app`). *(The Omarchy bar widget is Linux-only.)*
+
+### Requirements (macOS)
+
+Install `openconnect` and Qt 6 via Homebrew:
+
+```bash
+brew install openconnect qt
+```
+
+### Build & Install (macOS)
+
+```bash
+./bin/test    # run the test suite
+./bin/build   # outputs build/openconn.app
+./bin/install # installs to ~/Applications/OpenConn.app
+```
+
+Launch with `open build/openconn.app` or `open ~/Applications/OpenConn.app`.
+
+### Elevation & Passwordless Setup (macOS)
+
+When establishing a `utun` tunnel, OpenConn elevates via `sudo -A` using a native macOS administrator password dialog. To allow 1-click connection without a password prompt, add a `/etc/sudoers.d/openconnect` rule (also shown in the app's **Policy Info** dialog):
+
+```bash
+sudo visudo -f /etc/sudoers.d/openconnect
+```
+
+```sudoers
+%admin ALL=(ALL) NOPASSWD: /opt/homebrew/bin/openconnect
+```
+
+*(Use `/usr/local/bin/openconnect` on Intel Macs.)*
+
 ## Application highlights
 
 - Multi-profile management with local credential persistence
 - Two-phase connection flow (unprivileged auth, then elevated tunnel setup)
 - Interactive console input for 2FA/OTP prompts
 - Automatic SSL server fingerprint retrieval
-- Wayland and X11 support
+- Wayland, X11, and macOS (`utun`) support
 
 ## Credentials and privileges
 

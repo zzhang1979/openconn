@@ -104,6 +104,15 @@ private slots:
         QCOMPARE(backend.assignedIp(), QString("10.31.10.62"));
     }
 
+    void testMacOsUtunInterfaceDetection() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        Backend backend(dir.path());
+        backend.simulateLogLine("Opened utun4");
+        QCOMPARE(backend.vpnInterface(), QString("utun4"));
+    }
+
     void testCertificatePinningOnlyOnAcceptAndDiscardOnReject() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

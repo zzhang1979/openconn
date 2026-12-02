@@ -12,8 +12,78 @@
 #include <csignal>
 #include <sys/types.h>
 
+bool Backend::isMacOS() const {
+#ifdef Q_OS_MACOS
+    return true;
+#else
+    return false;
+#endif
+}
+
+QString Backend::findOpenconnectBinary() const {
+    const QString fromPath = QStandardPaths::findExecutable("openconnect");
+    if (!fromPath.isEmpty()) {
+        return fromPath;
+    }
+#ifdef Q_OS_MACOS
+    static const QStringList candidates = {
+        "/opt/homebrew/bin/openconnect",
+        "/usr/local/bin/openconnect",
+        "/opt/local/bin/openconnect",
+        "/usr/bin/openconnect"
+    };
+#else
+    static const QStringList candidates = {
+        "/usr/bin/openconnect",
+        "/usr/local/bin/openconnect"
+    };
+#endif
+    for (const QString &path : candidates) {
+        if (QFileInfo::exists(path) && QFileInfo(path).isExecutable()) {
+            return path;
+        }
+    }
+    return QString();
+}
+
 bool Backend::isOpenconnectInstalled() const {
-    return QFile::exists("/usr/bin/openconnect") || !QStandardPaths::findExecutable("openconnect").isEmpty();
+    return !findOpenconnectBinary().isEmpty();
+}
+
+QString Backend::pidFilePath() const {
+    return QDir::tempPath() + "/openconn.pid";
+}
+
+QString Backend::currentUserName() const {
+    QString user = QString::fromUtf8(qgetenv("USER"));
+    if (user.isEmpty()) {
+        user = QString::fromUtf8(qgetenv("LOGNAME"));
+    }
+    if (user.isEmpty()) {
+        user = QDir::home().dirName();
+    }
+    return user;
+}
+
+QString Backend::ensureMacAskpassScript() const {
+    QDir dir(m_configDir);
+    if (!dir.exists()) {
+        dir.mkpath(".");
+    }
+    const QString scriptPath = m_configDir + "/askpass.sh";
+    QFile file(scriptPath);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        file.write(
+            "#!/bin/sh\n"
+            "osascript -e 'display dialog \"OpenConn needs administrator privileges to establish the VPN tunnel.\" "
+            "default answer \"\" with hidden answer with title \"OpenConn\" "
+            "buttons {\"Cancel\", \"OK\"} default button \"OK\"' "
+            "-e 'text returned of result' 2>/dev/null\n"
+        );
+        file.close();
+        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+    return scriptPath;
 }
 
 Backend::Backend(const QString &configDir, QObject *parent)
@@ -38,8 +108,12 @@ Backend::~Backend() {
 }
 
 void Backend::checkPolkitRule() {
+#ifdef Q_OS_MACOS
+    bool found = QFile::exists("/etc/sudoers.d/openconnect");
+#else
     bool found = QFile::exists("/etc/polkit-1/rules.d/50-openconnect.rules") ||
                  QFile::exists("/usr/share/polkit-1/rules.d/50-openconnect.rules");
+#endif
     if (m_hasPolkitRule != found) {
         m_hasPolkitRule = found;
         emit hasPolkitRuleChanged();
@@ -47,6 +121,16 @@ void Backend::checkPolkitRule() {
 }
 
 QString Backend::getPolkitRuleSnippet() const {
+#ifdef Q_OS_MACOS
+    QString ocBin = findOpenconnectBinary();
+    if (ocBin.isEmpty()) {
+        ocBin = "/opt/homebrew/bin/openconnect";
+    }
+    return QString(
+        "# Place in /etc/sudoers.d/openconnect (using: sudo visudo -f /etc/sudoers.d/openconnect)\n"
+        "%admin ALL=(ALL) NOPASSWD: %1\n"
+    ).arg(ocBin);
+#else
     return QString(
         "/* Place in /etc/polkit-1/rules.d/50-openconnect.rules */\n"
         "polkit.addRule(function(action, subject) {\n"
@@ -72,6 +156,7 @@ QString Backend::getPolkitRuleSnippet() const {
         "    }\n"
         "});\n"
     );
+#endif
 }
 
 void Backend::loadProfiles() {
@@ -414,7 +499,8 @@ void Backend::rejectServerCert() {
 void Backend::refreshInterfaceName() {
     for (const auto &iface : QNetworkInterface::allInterfaces()) {
         const QString name = iface.name();
-        if (name.startsWith("tun") || name.startsWith("tap") || name.startsWith("vpn") || name.startsWith("csco")) {
+        if (name.startsWith("utun") || name.startsWith("tun") || name.startsWith("tap") ||
+            name.startsWith("vpn") || name.startsWith("csco")) {
             if (m_assignedIp != "—" && !m_assignedIp.isEmpty()) {
                 for (const auto &entry : iface.addressEntries()) {
                     if (entry.ip().toString() == m_assignedIp) {
@@ -425,8 +511,7 @@ void Backend::refreshInterfaceName() {
                         return;
                     }
                 }
-            }
-            if (m_vpnInterface == "—" || m_vpnInterface.isEmpty()) {
+            } else if (m_vpnInterface == "—" || m_vpnInterface.isEmpty()) {
                 m_vpnInterface = name;
                 emit vpnInterfaceChanged();
             }
@@ -446,7 +531,7 @@ void Backend::parseLogOutput(const QString &text) {
     }
 
     // Detect interface if explicitly printed in logs
-    static const QRegularExpression ifRegex(R"re((?:Configured|Opened|Using device|Using interface)\s+(?:device\s+)?(tun[0-9]+|tap[0-9]+|vpn[0-9]+|cscotun[0-9]+))re");
+    static const QRegularExpression ifRegex(R"re((?:Configured|Opened|Using device|Using interface)\s+(?:device\s+)?(utun[0-9]+|tun[0-9]+|tap[0-9]+|vpn[0-9]+|cscotun[0-9]+))re");
     auto matchIf = ifRegex.match(text);
     if (matchIf.hasMatch()) {
         m_vpnInterface = matchIf.captured(1);
@@ -590,8 +675,15 @@ void Backend::startPhase1Auth() {
             this, &Backend::onAuthFinished);
     connect(m_authProcess, &QProcess::errorOccurred, this, &Backend::onProcessError);
 
+    const QString openconnectBin = findOpenconnectBinary();
+    if (openconnectBin.isEmpty()) {
+        setState(Error, "OpenConnect binary not found.");
+        appendLog("[OpenConn Error] Could not find 'openconnect' executable.");
+        return;
+    }
+
     // Launch Phase 1 directly in user space
-    m_authProcess->start("/usr/bin/openconnect", arguments);
+    m_authProcess->start(openconnectBin, arguments);
 
     if (m_authProcess->waitForStarted(2000)) {
         if (!password.isEmpty()) {
@@ -661,16 +753,27 @@ void Backend::onAuthFinished(int exitCode, QProcess::ExitStatus exitStatus) {
 
 void Backend::startPhase2Tunnel(const QString &cookie, const QString &connectUrl,
                                 const QString &fingerprint, const QString &resolve) {
+    const QString openconnectBin = findOpenconnectBinary();
+    if (openconnectBin.isEmpty()) {
+        setState(Error, "OpenConnect binary not found.");
+        appendLog("[OpenConn Error] Could not find 'openconnect' executable.");
+        return;
+    }
+
     setState(Connecting, "Establishing VPN tunnel (elevating)...");
     appendLog("[OpenConn] Launching elevated tunnel connection with session cookie...");
 
     m_tunnelProcess = new QProcess(this);
 
-    QString currentUser = QString::fromUtf8(qgetenv("USER"));
-    if (currentUser.isEmpty()) currentUser = "anthony";
-
+    const QString currentUser = currentUserName();
     QStringList arguments;
-    arguments << "/usr/bin/openconnect";
+#ifdef Q_OS_MACOS
+    arguments << "-A";
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("SUDO_ASKPASS", ensureMacAskpassScript());
+    m_tunnelProcess->setProcessEnvironment(env);
+#endif
+    arguments << openconnectBin;
     arguments << "--cookie-on-stdin";
     arguments << connectUrl;
     if (!fingerprint.isEmpty()) {
@@ -679,8 +782,10 @@ void Backend::startPhase2Tunnel(const QString &cookie, const QString &connectUrl
     if (!resolve.isEmpty()) {
         arguments << QString("--resolve=%1").arg(resolve);
     }
-    arguments << QString("--setuid=%1").arg(currentUser);
-    arguments << QString("--pid-file=/tmp/openconn.pid");
+    if (!currentUser.isEmpty()) {
+        arguments << QString("--setuid=%1").arg(currentUser);
+    }
+    arguments << QString("--pid-file=%1").arg(pidFilePath());
 
     QString extraArgs = profileExtraArgs().trimmed();
     if (!extraArgs.isEmpty()) {
@@ -693,8 +798,12 @@ void Backend::startPhase2Tunnel(const QString &cookie, const QString &connectUrl
             this, &Backend::onTunnelFinished);
     connect(m_tunnelProcess, &QProcess::errorOccurred, this, &Backend::onProcessError);
 
-    // Launch Phase 2 elevated with pkexec passing cookie securely via stdin
+    // Launch Phase 2 elevated passing cookie securely via stdin
+#ifdef Q_OS_MACOS
+    m_tunnelProcess->start("sudo", arguments);
+#else
     m_tunnelProcess->start("pkexec", arguments);
+#endif
     if (m_tunnelProcess->waitForStarted(3000)) {
         m_tunnelProcess->write(cookie.toUtf8() + "\n");
     }
@@ -749,20 +858,22 @@ void Backend::disconnectVpn() {
     appendLog("[OpenConn] Terminating connection...");
 
     // Send SIGINT directly to the openconnect PID from pid-file
-    QFile pidFile("/tmp/openconn.pid");
+    const QString pidPath = pidFilePath();
+    QFile pidFile(pidPath);
     if (pidFile.open(QIODevice::ReadOnly)) {
         pid_t ocPid = pidFile.readAll().trimmed().toInt();
         pidFile.close();
         if (ocPid > 0) {
             ::kill(ocPid, SIGINT);
         }
-        QFile::remove("/tmp/openconn.pid");
+        QFile::remove(pidPath);
     }
 
     // Also ensure any lingering user-space openconnect process receives SIGINT
-    QString currentUser = QString::fromUtf8(qgetenv("USER"));
-    if (currentUser.isEmpty()) currentUser = "anthony";
-    QProcess::execute("pkill", {"-2", "-u", currentUser, "-x", "openconnect"});
+    const QString currentUser = currentUserName();
+    if (!currentUser.isEmpty()) {
+        QProcess::execute("pkill", {"-2", "-u", currentUser, "-x", "openconnect"});
+    }
 
     if (m_authProcess && m_authProcess->state() != QProcess::NotRunning) {
         m_authProcess->terminate();
@@ -803,7 +914,11 @@ void Backend::onProcessError(QProcess::ProcessError error) {
     QString errorMsg;
     switch (error) {
     case QProcess::FailedToStart:
+#ifdef Q_OS_MACOS
+        errorMsg = "Failed to launch OpenConnect process. Check if openconnect/sudo is installed.";
+#else
         errorMsg = "Failed to launch OpenConnect process. Check if openconnect/pkexec is installed.";
+#endif
         break;
     case QProcess::Crashed:
         errorMsg = "OpenConnect process exited unexpectedly.";

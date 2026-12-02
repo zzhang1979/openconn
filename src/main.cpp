@@ -16,7 +16,10 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("openconn");
     app.setApplicationDisplayName("OpenConn");
     app.setApplicationVersion("1.0.0");
+#ifdef Q_OS_LINUX
     app.setDesktopFileName("openconn");
+#endif
+    app.setQuitOnLastWindowClosed(false);
 
     for (int i = 1; i < argc; ++i) {
         QString arg = QString::fromLocal8Bit(argv[i]);
